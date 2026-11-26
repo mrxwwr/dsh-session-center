@@ -1,0 +1,25 @@
+# Bundle patch for the Session center.
+#
+# `sidebar.workspaces` is one single-occupant slot, so a "recent sessions"
+# region cannot be added beside the shipped workspace groups. The bundle
+# therefore takes over the left column: it disables the shipped shell package
+# and registers its own `sidebar` occupant, which declares the same holes
+# (brand, panel list, settings, footer actions, workspace region) so every other
+# plugin keeps landing where it expects.
+- id: ui-sidebar
+  disabled: true
+
+- insert:
+    - id: session-center
+      name: 'dsh-session-center'
+      config:
+        # Archive sessions whose last user prompt is older than this many days.
+        maxIdleDays: 3
+        # Minutes between sweeps.
+        sweepIntervalMinutes: 30
+        # Wait this long after startup before the first sweep.
+        initialDelaySeconds: 60
+        # Leave favorites (DSH pins) alone: archiving clears a pin.
+        skipPinned: true
+        # Set false to disable the automatic sweep; the panel keeps working.
+        autoArchive: true

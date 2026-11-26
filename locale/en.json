@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session center",
+    "description": "A Recent sessions section inside the DSH left sidebar: favorites, running, waiting for you, unread completions, and recently active at a glance, with a one-click star on every row, while the shipped workspace browser stays unchanged. Includes a restorable archived list and archives conversations idle for more than three days.",
+    "detail": "docs/DETAIL.md"
+  }
+}
