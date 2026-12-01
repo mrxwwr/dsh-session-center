@@ -1044,6 +1044,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     const GROUP_LIMIT = 6
     /** Rows one "show more" click adds, matching the shipped browser's batches. */
     const GROUP_BATCH = 6
+    /** The archived group is an inventory, often hundreds deep: page it faster. */
+    const ARCHIVED_BATCH = 20
 
     /** Chevron for the block's one-line collapse. */
     function Chevron({ open }) {
@@ -1294,7 +1296,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
                   type: 'button',
                   className: 'sc-groupMore',
                   onClick: () => {
-                    setGroupLimits(previous => ({ ...previous, [key]: limit + GROUP_BATCH }))
+                    const step = key === 'archived' ? ARCHIVED_BATCH : GROUP_BATCH
+                    setGroupLimits(previous => ({ ...previous, [key]: limit + step }))
                   },
                 }, t('group.more', { n: remaining }))
                 : raised
@@ -1909,7 +1912,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       }, [t])
 
       const openRow = useCallback((row) => {
-        if (row.archived) { setNotice(t('notice.archivedHint')); return }
+        // The Host gates model steps for an archived Session, not history reads:
+        // opening one shows the conversation read-only until it is restored.
+        // Only the shipped browser refuses to navigate, and that is its own
+        // policy rather than an API restriction.
         const service = workspaceService()
         if (service === undefined) { setNotice(t('notice.unavailable')); return }
         setNotice(null)
