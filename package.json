@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "author": "xwhah",
+  "homepage": "https://github.com/mrxwwr/dsh-session-center#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrxwwr/dsh-session-center.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mrxwwr/dsh-session-center/issues"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",

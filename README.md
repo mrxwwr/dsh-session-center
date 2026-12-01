@@ -45,26 +45,24 @@ Disabling the bundle is always safe and non-destructive: your sessions, favorite
 
 ## Install
 
-Replace `<owner>` with the GitHub account or organization that hosts this repository.
-
 ### From GitHub
 
 In DSH open **Plugins → Add plugin** and install the bundle from:
 
 ```
-github:<owner>/dsh-session-center
+github:mrxwwr/dsh-session-center
 ```
 
 Or from an agent session:
 
 ```
-plugin_manager action=install_bundle target=github:<owner>/dsh-session-center
+plugin_manager action=install_bundle target=github:mrxwwr/dsh-session-center
 ```
 
 ### From a local checkout
 
 ```
-git clone https://github.com/<owner>/dsh-session-center
+git clone https://github.com/mrxwwr/dsh-session-center
 ```
 
 Then **Plugins → Add plugin** and pick the cloned directory, or:
