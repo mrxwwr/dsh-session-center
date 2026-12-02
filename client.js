@@ -1759,7 +1759,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           try { stored = JSON.parse(raw) } catch (error) { continue }
           if (stored === null || typeof stored !== 'object') continue
           if (!draftHasContent(stored.draft)) continue
-          ids.add(key.slice(DRAFT_KEY_PREFIX.length))
+          // Normalise here too: the conversation store keys the draft by the
+          // Session id it holds, which in this build already carries the
+          // `session-` prefix, while an older build stored it bare. Comparing on
+          // the bare uuid makes both forms match the row id.
+          ids.add(bareSessionId(key.slice(DRAFT_KEY_PREFIX.length)))
         }
       } catch (error) {
         // Storage can be unavailable (private mode); an empty index degrades to
