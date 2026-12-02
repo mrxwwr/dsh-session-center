@@ -784,6 +784,14 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
   outline-offset: -2px;
 }
 .sc-row[data-archived='true'] { opacity: .62; }
+/* Selected row: the hover fill plus a brand-coloured leading bar. There is no
+   "selected" surface token, so depth comes from the bar rather than a hardcoded
+   colour, which keeps both themes correct. */
+.sc-row[data-current='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: inset 2px 0 0 0 var(--dsw-alias-brand-primary);
+}
+.sc-row[data-current='true'] .sc-rowTitle { color: var(--dsw-alias-label-primary); }
 /* Fixed indicator slot: the dot and the running spinner occupy the same box, so
    a run starting or ending never shifts the title sideways. */
 .sc-rowIndicator {
@@ -1227,6 +1235,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           key: row.id,
           className: 'sc-row',
           'data-archived': row.archived ? 'true' : 'false',
+          'data-current': row.current ? 'true' : 'false',
           role: 'button',
           tabIndex: 0,
           title: fallbackTitle,
@@ -1709,8 +1718,15 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
         if (summary.blank === true) continue
         const ui = status && typeof status.get === 'function' ? status.get(id) : undefined
         const pending = ui === undefined ? undefined : ui.pendingInteraction
+        // `retainedBy.mainView` is the client's own marker for "open in the main
+        // column": the Session Controller attaches the retain counts to every
+        // list row, and the shipped browser reads the same field to pick its
+        // selected row.
+        const kept = summary.retainedBy
+        const current = kept !== undefined && kept !== null && (kept.mainView ?? 0) > 0
         rows.push({
           id,
+          current,
           title: typeof summary.title === 'string' ? summary.title : '',
           cwd: typeof summary.cwd === 'string' ? summary.cwd : '',
           updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
@@ -1837,6 +1853,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
 .scs-row:hover, .scs-row:focus-visible { background: var(--dsw-alias-bg-layer-2); }
 .scs-row[data-archived="true"] { cursor: default; opacity: .58; }
 .scs-row[data-archived="true"]:hover { background: transparent; }
+.scs-row[data-current="true"] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: inset 2px 0 0 0 var(--dsw-alias-brand-primary);
+}
+.scs-row[data-current="true"] .scs-title { color: var(--dsw-alias-label-primary); }
 .scs-indicator {
   flex: 0 0 auto;
   width: 10px;
@@ -1949,6 +1970,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           key: row.id,
           className: 'scs-row',
           'data-archived': row.archived ? 'true' : 'false',
+          'data-current': row.current ? 'true' : 'false',
           role: 'button',
           tabIndex: row.archived ? -1 : 0,
           title,
