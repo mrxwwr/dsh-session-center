@@ -175,6 +175,7 @@ window.__ModuleLoader__.load({
       'row.unfavorite': '取消收藏',
       'row.archive': '归档',
       'row.restore': '取消归档',
+      'row.hasDraft': '有未发送的草稿',
       'empty.favorites': '还没有收藏的会话',
       'empty.running': '当前没有运行中的会话',
       'empty.waiting': '没有等待你回应的会话',
@@ -228,6 +229,7 @@ window.__ModuleLoader__.load({
       'row.unfavorite': 'Remove favorite',
       'row.archive': 'Archive',
       'row.restore': 'Restore',
+      'row.hasDraft': 'Has unsent draft',
       'empty.favorites': 'No favorites yet',
       'empty.running': 'Nothing is running',
       'empty.waiting': 'Nothing is waiting for you',
@@ -827,6 +829,13 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
 }
 .sc-rowTitle[data-untitled='true'] { color: var(--dsw-alias-label-secondary); }
 .sc-rowTime { flex: 0 0 auto; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.sc-rowDraft {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-caption);
+}
 .sc-rowStar {
   flex: none;
   width: 20px;
@@ -1054,6 +1063,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     const GROUP_BATCH = 6
     /** The archived group is an inventory, often hundreds deep: page it faster. */
     const ARCHIVED_BATCH = 20
+    /** localStorage prefix the conversation store persists a draft under. */
+    const DRAFT_KEY_PREFIX = 'dsh.conversation.'
+    /** Re-scan cadence for the draft index; typing is a human-speed action. */
+    const DRAFT_SCAN_MS = 2000
 
     /** Chevron for the block's one-line collapse. */
     function Chevron({ open }) {
@@ -1116,10 +1129,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const [groupLimits, setGroupLimits] = useState({})
       const [hover, setHover] = useState(null)
       const hoverTimer = useRef(undefined)
+      const draftIds = useDraftSessionIds()
 
       const sections = useMemo(
-        () => buildSections(buildRows(list, status, workspaces)),
-        [list, status, workspaces],
+        () => buildSections(buildRows(list, status, workspaces, draftIds)),
+        [list, status, workspaces, draftIds],
       )
 
       // The rail has no room for rows; the panel page still lists everything.
@@ -1257,6 +1271,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           'data-untitled': row.title === '' ? 'true' : 'false',
         }, title),
         h('span', { className: 'sc-rowTime' }, relativeTime(row.updatedAt, t)),
+        row.hasDraft
+          ? h('span', { className: 'sc-rowDraft', title: t('row.hasDraft'), 'aria-label': t('row.hasDraft') },
+            h(DraftIcon))
+          : null,
         row.archived
           ? h('button', {
             type: 'button',
@@ -1690,6 +1708,88 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     /** Stable identity selector: the hooks memoize on the selector itself. */
     const selectAll = value => value
 
+    /**
+     * Session ids are spelled `session-<uuid>` in the Workspace registry and
+     * `<uuid>` in some browser-side stores, so draft lookups compare on the bare
+     * uuid and stay correct whichever form a caller holds.
+     */
+    function bareSessionId(sessionId) {
+      return typeof sessionId === 'string' ? sessionId.replace(/^session-/, '') : ''
+    }
+
+    /** Whether a persisted draft payload holds anything the user has not sent. */
+    function draftHasContent(draft) {
+      if (typeof draft === 'string') return draft.trim() !== ''
+      if (draft === null || typeof draft !== 'object') return false
+      if (typeof draft.text === 'string' && draft.text.trim() !== '') return true
+      // A structured draft can carry only references, quotes, or attachments.
+      const listFields = ['references', 'quotes', 'attachmentIds', 'occurrences']
+      for (const field of listFields) {
+        const value = draft[field]
+        if (Array.isArray(value) && value.length > 0) return true
+      }
+      return false
+    }
+
+    /** Cached scan of the browser draft store; one pass per scan window. */
+    let draftIndex = { at: 0, ids: new Set() }
+
+    /**
+     * Every Session whose composer holds unsent content.
+     *
+     * The conversation store persists a draft as `{ draft, view, viewRequest }`
+     * under `dsh.conversation.<id>` in localStorage, so the answer is readable
+     * without putting a shell (or any listener) on another Session. If a future
+     * build renames the key this returns an empty set and the marker simply does
+     * not show, which is why the caller treats it as decoration only.
+     * @returns bare Session ids with a non-empty draft.
+     */
+    function draftSessionIds() {
+      const now = Date.now()
+      if (now - draftIndex.at < DRAFT_SCAN_MS / 2) return draftIndex.ids
+      const ids = new Set()
+      try {
+        const storage = window.localStorage
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index)
+          if (key === null || key.indexOf(DRAFT_KEY_PREFIX) !== 0) continue
+          const raw = storage.getItem(key)
+          if (raw === null || raw === '') continue
+          let stored
+          try { stored = JSON.parse(raw) } catch (error) { continue }
+          if (stored === null || typeof stored !== 'object') continue
+          if (!draftHasContent(stored.draft)) continue
+          ids.add(key.slice(DRAFT_KEY_PREFIX.length))
+        }
+      } catch (error) {
+        // Storage can be unavailable (private mode); an empty index degrades to
+        // "no marker", never to an error.
+      }
+      draftIndex = { at: now, ids }
+      return ids
+    }
+
+    /** Compare two id sets by value so a re-scan publishes no needless render. */
+    function sameIdSet(left, right) {
+      if (left === right) return true
+      if (left.size !== right.size) return false
+      for (const id of left) if (!right.has(id)) return false
+      return true
+    }
+
+    /** Poll the draft index, republishing only when the answer changes. */
+    function useDraftSessionIds() {
+      const [ids, setIds] = useState(() => draftSessionIds())
+      useEffect(() => {
+        const timer = window.setInterval(() => {
+          const next = draftSessionIds()
+          setIds(previous => (sameIdSet(previous, next) ? previous : next))
+        }, DRAFT_SCAN_MS)
+        return () => { window.clearInterval(timer) }
+      }, [])
+      return ids
+    }
+
     /** Captured in `apply` so row actions can reach the Workspace UI service. */
     let rootContext = null
     let capturedWorkspace = null
@@ -1705,9 +1805,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     }
 
     /** One Session row's presentation facts. */
-    function buildRows(list, status, workspaces) {
+    function buildRows(list, status, workspaces, draftIds) {
       const archived = new Set(workspaces && workspaces.archivedSessionIds ? workspaces.archivedSessionIds : [])
       const pinned = new Set(workspaces && workspaces.pinnedSessionIds ? workspaces.pinnedSessionIds : [])
+      const drafts = draftIds === undefined ? null : draftIds
       const byId = (list && list.byId) || {}
       const ids = (list && list.ids) || []
       const rows = []
@@ -1727,6 +1828,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
         rows.push({
           id,
           current,
+          hasDraft: drafts !== null && drafts.has(bareSessionId(id)),
           title: typeof summary.title === 'string' ? summary.title : '',
           cwd: typeof summary.cwd === 'string' ? summary.cwd : '',
           updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
@@ -1791,8 +1893,22 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       }))
     }
 
-    function ArchiveIcon({ restore }) {
+    /** Marks a conversation whose composer still holds unsent text. */
+    function DraftIcon() {
       return h('svg', {
+        width: 11, height: 11, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' },
+      },
+      h('path', {
+        d: 'M11.4 2.6a1.5 1.5 0 0 1 2.1 2.1L5.6 12.6 2.4 13.6l1-3.2z',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.3,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+      }))
+    }
+
+    function ArchiveIcon({ restore }) {      return h('svg', {
         width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' },
       },
       h('rect', {
@@ -1883,6 +1999,13 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
 .scs-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scs-title[data-untitled="true"] { color: var(--dsw-alias-label-secondary); }
 .scs-time { flex: 0 0 auto; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.scs-draft {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-caption);
+}
 .scs-actions { display: flex; gap: 2px; flex: 0 0 auto; opacity: 0; }
 .scs-row:hover .scs-actions, .scs-row:focus-within .scs-actions { opacity: 1; }
 .scs-btn {
@@ -1913,10 +2036,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const workspaces = useWorkspaces(selectAll)
       const [busyId, setBusyId] = useState(null)
       const [notice, setNotice] = useState(null)
+      const draftIds = useDraftSessionIds()
 
       const sections = useMemo(
-        () => buildSections(buildRows(list, status, workspaces)),
-        [list, status, workspaces],
+        () => buildSections(buildRows(list, status, workspaces, draftIds)),
+        [list, status, workspaces, draftIds],
       )
 
       const runAction = useCallback(async (row, action, failureKey) => {
@@ -1991,6 +2115,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           'data-untitled': row.title === '' ? 'true' : 'false',
         }, title),
         h('span', { className: 'scs-time' }, relativeTime(row.updatedAt, t)),
+        row.hasDraft
+          ? h('span', { className: 'scs-draft', title: t('row.hasDraft'), 'aria-label': t('row.hasDraft') },
+            h(DraftIcon))
+          : null,
         h('span', { className: 'scs-actions' },
           h('button', {
             type: 'button',

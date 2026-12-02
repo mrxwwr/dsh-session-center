@@ -27,7 +27,9 @@ A group shows six rows and then offers **Show the other N**. Each click reveals 
 
 A reveal lasts only while its group stays open: collapse and reopen the group and it is back to six rows, and folding the whole block resets every group the same way. This matches the shipped browser, which resets a Workspace's watermark when the Workspace is folded.
 
-A row shows a status dot, its title, and how long ago it was last used; clicking opens it, and hovering reveals ☆. A running conversation shows a small turning arc instead of a dot.
+A row shows a status dot, its title, and how long ago it was last used; clicking opens it, and hovering reveals ☆. A running conversation shows a small turning arc instead of a dot, and a conversation whose composer still holds unsent text shows a small pencil.
+
+The pencil is read from the browser's own draft store: the conversation layer persists each draft as `{ draft, view, viewRequest }` under `dsh.conversation.<id>` in `localStorage`, so the marker needs no listener on another conversation and cannot disturb it. It is decoration only — if a future build renames that key the pencil stops appearing and nothing else changes.
 
 Hovering a row for a moment shows a card with the facts the row has no room for: the full title, the conversation's working directory, how long ago it was used, and its current state — the same information the shipped workspace browser puts on its own hover card. The card renders outside the sidebar so the scrolling list cannot clip it, and it ignores pointer events so it never blocks a click.
 
