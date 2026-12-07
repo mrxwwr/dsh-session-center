@@ -29,9 +29,11 @@ A reveal lasts only while its group stays open: collapse and reopen the group an
 
 A row shows a status dot, its title, and how long ago it was last used; clicking opens it, and hovering reveals ☆. A running conversation shows a small turning arc instead of a dot, and a conversation whose composer still holds unsent text shows a small pencil.
 
-**Right-clicking a row opens the shipped Session menu**, so pinning, renaming, forking, copying the id and archiving all behave exactly as they do in the workspace browser — this bundle renders it rather than reimplementing it, so permission checks and shortcuts stay intact.
+**Right-clicking a row opens a three-item menu** — rename, fork conversation, and mark unread/read. It is deliberately this bundle's own menu rather than the shipped Session menu: the shipped one also carries pinning, copying the id, opening in app and archiving, and those are not wanted here.
 
-**Mark unread** is the one action this bundle adds. The Host exposes no writable unread flag: its own `completionUnread` is set only when a run finishes while the conversation is off-screen. So the bookmark is browser-local, stored beside the drafts, and shown as an unread dot until you open the conversation — at which point it clears itself, wherever the click came from. The item is registered on the shared Session menu, so it also appears in the workspace browser's own context menu.
+- **Rename** opens a small dialog and writes through the Session remote, the same call the shipped dialog makes, so validation and durability behave identically.
+- **Fork conversation** goes through the Workspace UI service, so the child lands where a shipped fork would.
+- **Mark unread / read** is the one action DSH has no API for. Its own `completionUnread` is a private flag set only when a run finishes off-screen, so the bookmark is browser-local, stored beside the drafts, and cleared the moment you open the conversation — from any surface.
 
 The pencil is read from the browser's own draft store: the conversation layer persists each draft as `{ draft, view, viewRequest }` under `dsh.conversation.<id>` in `localStorage`, so the marker needs no listener on another conversation and cannot disturb it. It is decoration only — if a future build renames that key the pencil stops appearing and nothing else changes.
 

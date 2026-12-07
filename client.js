@@ -178,6 +178,14 @@ window.__ModuleLoader__.load({
       'row.hasDraft': '有未发送的草稿',
       'menu.markUnread': '标为未读',
       'menu.markRead': '标为已读',
+      'menu.rename': '重命名',
+      'menu.fork': '分叉会话',
+      'rename.title': '重命名会话',
+      'rename.placeholder': '会话标题',
+      'rename.confirm': '确定',
+      'rename.cancel': '取消',
+      'rename.failed': '重命名失败',
+      'fork.failed': '分叉失败',
       'empty.favorites': '还没有收藏的会话',
       'empty.running': '当前没有运行中的会话',
       'empty.waiting': '没有等待你回应的会话',
@@ -234,6 +242,14 @@ window.__ModuleLoader__.load({
       'row.hasDraft': 'Has unsent draft',
       'menu.markUnread': 'Mark unread',
       'menu.markRead': 'Mark read',
+      'menu.rename': 'Rename',
+      'menu.fork': 'Fork conversation',
+      'rename.title': 'Rename conversation',
+      'rename.placeholder': 'Conversation title',
+      'rename.confirm': 'Save',
+      'rename.cancel': 'Cancel',
+      'rename.failed': 'Rename failed',
+      'fork.failed': 'Fork failed',
       'empty.favorites': 'No favorites yet',
       'empty.running': 'Nothing is running',
       'empty.waiting': 'Nothing is waiting for you',
@@ -914,6 +930,103 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
 .sc-cardDot[data-state='waiting'] { background: #ff9a2e; }
 .sc-cardDot[data-state='unread'] { background: #37c25a; }
 .sc-leadingControls { display: flex; align-items: center; gap: 4px; }
+/* Row menu and its rename dialog: portalled to the document, so neither is
+   clipped by the sidebar's scroll region. */
+.sc-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-overlay);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+}
+.sc-menuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sc-menuItem:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.sc-menuItem:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+.sc-menuIcon { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--dsw-alias-label-secondary); }
+.sc-menuLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-renameBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, .28);
+}
+.sc-renameCard {
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-overlay);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .24);
+  color: var(--dsw-alias-label-primary);
+}
+.sc-renameTitle { font-size: 14px; font-weight: 600; line-height: 20px; }
+.sc-renameInput {
+  width: 100%;
+  height: 32px;
+  margin-top: 12px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.sc-renameError { margin-top: 8px; font-size: 12px; color: var(--dsw-alias-state-error-primary); }
+.sc-renameActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.sc-renameButton {
+  height: 30px;
+  padding: 0 14px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sc-renameButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.sc-renamePrimary {
+  border-color: transparent;
+  background: var(--dsw-alias-brand-primary);
+  color: #fff;
+}
+@media (hover: hover) {
+  .sc-renamePrimary:hover { background: var(--dsw-alias-brand-primary); opacity: .9; }
+}
+.sc-renamePrimary:disabled { opacity: .5; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   [data-animating]:not([data-dragging]) .sc-root,
   .sc-wide,
@@ -1132,6 +1245,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const [closedGroups, setClosedGroups] = useState({})
       const [groupLimits, setGroupLimits] = useState({})
       const [hover, setHover] = useState(null)
+      const [menu, setMenu] = useState(null)
       const hoverTimer = useRef(undefined)
       const draftIds = useDraftSessionIds()
       const manualUnread = useManualUnread()
@@ -1282,7 +1396,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           title: fallbackTitle,
           onMouseEnter: (event) => { enterRow(row, event) },
           onMouseLeave: leaveRow,
-          onContextMenu: (event) => { openSessionMenu(row.id, title, event) },
+          onContextMenu: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            setMenu({ row, point: { x: event.clientX, y: event.clientY } })
+          },
           onClick: () => { openRow(row) },
           onKeyDown: (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return
@@ -1381,7 +1499,15 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
         h('span', null, t('section.recentHead')),
         h('span', { className: 'sc-recentCount', title: t('section.recentCountHint') }, String(total))),
         open ? h('div', { className: 'sc-recentBody' }, groups.map(renderGroup)) : null,
-        renderCard())
+        renderCard(),
+        menu === null
+          ? null
+          : h(SessionRowMenu, {
+            row: menu.row,
+            point: menu.point,
+            t,
+            onClose: () => { setMenu(null) },
+          }))
     }
 
     /** The sidebar column shell. */
@@ -1893,27 +2019,177 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     }
 
     /**
-     * Open the shipped Session context menu at the pointer.
-     *
-     * The menu is not reimplemented here: `contextMenus.open` renders every
-     * contribution registered for the `session` target, so pinning, renaming,
-     * forking, copying the id and archiving all keep the shipped behaviour and
-     * permission checks.
-     * @param sessionId - the row's Session.
-     * @param displayTitle - title the rename item seeds its draft from.
-     * @param event - the contextmenu event supplying the anchor point.
+     * Run one Session action that needs the Workspace service.
+     * @param action - callback receiving the service.
+     * @returns the callback's result, or undefined when the service is absent.
      */
-    function openSessionMenu(sessionId, displayTitle, event) {
-      event.preventDefault()
-      event.stopPropagation()
+    function withWorkspace(action) {
+      const service = workspaceService()
+      if (service === undefined) return undefined
+      return action(service)
+    }
+
+    /** Rename through the Session remote, which owns validation and durability. */
+    function renameSession(sessionId, title) {
       const ctx = rootContext
-      if (ctx === null || typeof ctx.get !== 'function') return
-      const menus = ctx.get('contextMenus')
-      if (menus === undefined || menus === null || typeof menus.open !== 'function') return
-      menus.open(
-        { kind: 'session', value: { sessionId, displayTitle } },
-        { x: event.clientX, y: event.clientY },
-      )
+      if (ctx === null || typeof ctx.get !== 'function') return Promise.reject(new Error('no context'))
+      const remote = ctx.get('remote')
+      if (remote === undefined || remote === null || remote.session === undefined) {
+        return Promise.reject(new Error('no session remote'))
+      }
+      return Promise.resolve(remote.session.rename({ sessionId, title }))
+    }
+
+    /** Pencil glyph for the rename item. */
+    function RenameIcon() {
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', {
+          d: 'M11.4 2.6a1.5 1.5 0 0 1 2.1 2.1L5.6 12.6 2.4 13.6l1-3.2z',
+          fill: 'none', stroke: 'currentColor', strokeWidth: 1.3,
+          strokeLinecap: 'round', strokeLinejoin: 'round',
+        }))
+    }
+
+    /** Branch glyph for the fork item. */
+    function ForkIcon() {
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' } },
+        h('circle', { cx: 4.5, cy: 3.4, r: 1.7, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 4.5, cy: 12.6, r: 1.7, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 11.5, cy: 8, r: 1.7, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('path', {
+          d: 'M4.5 5.1v5.8M6.2 8h3.6',
+          fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round',
+        }))
+    }
+
+    /** Filled dot for the unread item. */
+    function UnreadIcon({ marked }) {
+      if (marked) {
+        return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' } },
+          h('circle', { cx: 8, cy: 8, r: 4.2, fill: 'currentColor' }))
+      }
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' } },
+        h('circle', { cx: 8, cy: 8, r: 4.2, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }))
+    }
+
+    /**
+     * The three-item row menu, plus the rename dialog it can open.
+     *
+     * This is deliberately a small owned menu rather than the shipped Session
+     * menu: only rename, fork and the unread bookmark belong here. Rename runs
+     * through the Session remote (the same call the shipped dialog makes), fork
+     * through the Workspace UI service.
+     */
+    function SessionRowMenu({ row, point, t, onClose }) {
+      const bookmarked = useManualUnread()
+      const [draft, setDraft] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const marked = bookmarked.has(bareSessionId(row.id))
+
+      // Dismiss on Escape and on any press outside the menu.
+      useEffect(() => {
+        const onKey = (event) => { if (event.key === 'Escape') onClose() }
+        const onDown = (event) => {
+          const target = event.target
+          if (target instanceof Element && target.closest('[data-sc-rowmenu]') !== null) return
+          onClose()
+        }
+        document.addEventListener('keydown', onKey)
+        document.addEventListener('pointerdown', onDown, true)
+        return () => {
+          document.removeEventListener('keydown', onKey)
+          document.removeEventListener('pointerdown', onDown, true)
+        }
+      }, [onClose])
+
+      const runRename = () => {
+        const title = draft === null ? '' : draft.trim()
+        if (title === '' || busy) return
+        setBusy(true)
+        setError(null)
+        void Promise.resolve(renameSession(row.id, title))
+          .then(() => { setBusy(false); onClose() })
+          .catch(() => { setBusy(false); setError(t('rename.failed')) })
+      }
+
+      const startFork = () => {
+        const started = withWorkspace(service => service.forkSession(row.id))
+        if (started === undefined) setError(t('fork.failed'))
+        else void Promise.resolve(started).catch(() => { setError(t('fork.failed')) })
+        onClose()
+      }
+
+      const toggleUnread = () => {
+        setManualUnread(row.id, !marked)
+        onClose()
+      }
+
+      const items = [
+        { key: 'rename', label: t('menu.rename'), icon: h(RenameIcon), run: () => { setDraft(row.title === '' ? '' : row.title) } },
+        { key: 'fork', label: t('menu.fork'), icon: h(ForkIcon), run: startFork },
+        {
+          key: 'unread',
+          label: t(marked ? 'menu.markRead' : 'menu.markUnread'),
+          icon: h(UnreadIcon, { marked }),
+          run: toggleUnread,
+        },
+      ]
+
+      const width = 180
+      const height = items.length * 32 + 16
+      const left = Math.max(8, Math.min(point.x, window.innerWidth - width - 8))
+      const top = Math.max(8, Math.min(point.y, window.innerHeight - height - 8))
+
+      const menu = h('div', {
+        className: 'sc-menu',
+        'data-sc-rowmenu': '',
+        role: 'menu',
+        style: { left: left + 'px', top: top + 'px', width: width + 'px' },
+      }, items.map(item => h('button', {
+        key: item.key,
+        type: 'button',
+        role: 'menuitem',
+        className: 'sc-menuItem',
+        onClick: (event) => { event.stopPropagation(); item.run() },
+      },
+      h('span', { className: 'sc-menuIcon', 'aria-hidden': 'true' }, item.icon),
+      h('span', { className: 'sc-menuLabel' }, item.label))))
+
+      const dialog = draft === null
+        ? null
+        : h('div', {
+          className: 'sc-renameBackdrop',
+          'data-sc-rowmenu': '',
+          onPointerDown: (event) => { if (event.target === event.currentTarget) onClose() },
+        },
+        h('div', { className: 'sc-renameCard', role: 'dialog', 'aria-modal': true, 'aria-label': t('rename.title') },
+          h('div', { className: 'sc-renameTitle' }, t('rename.title')),
+          h('input', {
+            className: 'sc-renameInput',
+            value: draft,
+            autoFocus: true,
+            placeholder: t('rename.placeholder'),
+            onChange: (event) => { setDraft(event.target.value) },
+            onKeyDown: (event) => {
+              if (event.key === 'Enter') { event.preventDefault(); runRename() }
+              if (event.key === 'Escape') { event.preventDefault(); onClose() }
+            },
+          }),
+          error === null ? null : h('div', { className: 'sc-renameError' }, error),
+          h('div', { className: 'sc-renameActions' },
+            h('button', {
+              type: 'button', className: 'sc-renameButton', onClick: () => { onClose() },
+            }, t('rename.cancel')),
+            h('button', {
+              type: 'button',
+              className: 'sc-renameButton sc-renamePrimary',
+              disabled: busy || draft.trim() === '',
+              onClick: runRename,
+            }, t('rename.confirm')))))
+
+      if (createPortal === null) return null
+      return createPortal(h(React.Fragment, null, menu, dialog), document.body)
     }
 
     /** Captured in `apply` so row actions can reach the Workspace UI service. */
@@ -2165,6 +2441,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const workspaces = useWorkspaces(selectAll)
       const [busyId, setBusyId] = useState(null)
       const [notice, setNotice] = useState(null)
+      const [menu, setMenu] = useState(null)
       const draftIds = useDraftSessionIds()
       const manualUnread = useManualUnread()
 
@@ -2229,7 +2506,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           role: 'button',
           tabIndex: row.archived ? -1 : 0,
           title,
-          onContextMenu: (event) => { openSessionMenu(row.id, title, event) },
+          onContextMenu: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            setMenu({ row, point: { x: event.clientX, y: event.clientY } })
+          },
           onClick: () => { openRow(row) },
           onKeyDown: (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return
@@ -2290,7 +2571,15 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           renderSection('waiting', t('section.waiting'), sections.waiting, 'empty.waiting'),
           renderSection('unread', t('section.unread'), sections.unread, 'empty.unread'),
           renderSection('recent', t('section.recent'), sections.recent, 'empty.recent'),
-          renderSection('archived', t('section.archived'), sections.archived, 'empty.archived')))
+          renderSection('archived', t('section.archived'), sections.archived, 'empty.archived')),
+        menu === null
+          ? null
+          : h(SessionRowMenu, {
+            row: menu.row,
+            point: menu.point,
+            t,
+            onClose: () => { setMenu(null) },
+          }))
     }
 
     // ---------------------------------------------------------------- plugin
@@ -2409,27 +2698,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           key: PANEL_KEY,
           locale: NS,
         }, SessionCenterPage))
-
-        // "Mark unread" joins the shipped Session menu, so it is available both
-        // from this bundle's rows and from the workspace browser's own menu.
-        // `contextMenus` is optional: without it the rest of the bundle works.
-        if (typeof ctx.inject === 'function') {
-          ctx.inject(['contextMenus'], (scope) => {
-            scope.effect(() => scope.contextMenus.register({
-              id: 'session.unread',
-              target: 'session',
-              order: 350,
-              resolve: (target) => {
-                const marked = isManualUnread(target.sessionId)
-                return [{
-                  id: 'unread',
-                  label: t(marked ? 'menu.markRead' : 'menu.markUnread'),
-                  run: () => { setManualUnread(target.sessionId, !marked) },
-                }]
-              },
-            }), 'session-center: mark unread menu item')
-          })
-        }
 
         syncPanels()
       },
