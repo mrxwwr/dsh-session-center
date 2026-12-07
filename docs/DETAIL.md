@@ -29,6 +29,10 @@ A reveal lasts only while its group stays open: collapse and reopen the group an
 
 A row shows a status dot, its title, and how long ago it was last used; clicking opens it, and hovering reveals ☆. A running conversation shows a small turning arc instead of a dot, and a conversation whose composer still holds unsent text shows a small pencil.
 
+**Right-clicking a row opens the shipped Session menu**, so pinning, renaming, forking, copying the id and archiving all behave exactly as they do in the workspace browser — this bundle renders it rather than reimplementing it, so permission checks and shortcuts stay intact.
+
+**Mark unread** is the one action this bundle adds. The Host exposes no writable unread flag: its own `completionUnread` is set only when a run finishes while the conversation is off-screen. So the bookmark is browser-local, stored beside the drafts, and shown as an unread dot until you open the conversation — at which point it clears itself, wherever the click came from. The item is registered on the shared Session menu, so it also appears in the workspace browser's own context menu.
+
 The pencil is read from the browser's own draft store: the conversation layer persists each draft as `{ draft, view, viewRequest }` under `dsh.conversation.<id>` in `localStorage`, so the marker needs no listener on another conversation and cannot disturb it. It is decoration only — if a future build renames that key the pencil stops appearing and nothing else changes.
 
 Hovering a row for a moment shows a card with the facts the row has no room for: the full title, the conversation's working directory, how long ago it was used, and its current state — the same information the shipped workspace browser puts on its own hover card. The card renders outside the sidebar so the scrolling list cannot clip it, and it ignores pointer events so it never blocks a click.

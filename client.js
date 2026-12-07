@@ -176,6 +176,8 @@ window.__ModuleLoader__.load({
       'row.archive': '归档',
       'row.restore': '取消归档',
       'row.hasDraft': '有未发送的草稿',
+      'menu.markUnread': '标为未读',
+      'menu.markRead': '标为已读',
       'empty.favorites': '还没有收藏的会话',
       'empty.running': '当前没有运行中的会话',
       'empty.waiting': '没有等待你回应的会话',
@@ -230,6 +232,8 @@ window.__ModuleLoader__.load({
       'row.archive': 'Archive',
       'row.restore': 'Restore',
       'row.hasDraft': 'Has unsent draft',
+      'menu.markUnread': 'Mark unread',
+      'menu.markRead': 'Mark read',
       'empty.favorites': 'No favorites yet',
       'empty.running': 'Nothing is running',
       'empty.waiting': 'Nothing is waiting for you',
@@ -1130,11 +1134,31 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const [hover, setHover] = useState(null)
       const hoverTimer = useRef(undefined)
       const draftIds = useDraftSessionIds()
+      const manualUnread = useManualUnread()
 
       const sections = useMemo(
-        () => buildSections(buildRows(list, status, workspaces, draftIds)),
-        [list, status, workspaces, draftIds],
+        () => buildSections(buildRows(list, status, workspaces, draftIds, manualUnread)),
+        [list, status, workspaces, draftIds, manualUnread],
       )
+
+      // Opening a conversation from anywhere — the shipped browser included —
+      // clears its bookmark, so the dot never outlives a read. Declared before
+      // the rail's early return to keep the hook order stable.
+      const currentId = (() => {
+        const byId = (list && list.byId) || {}
+        const ids = (list && list.ids) || []
+        for (const id of ids) {
+          const summary = byId[id]
+          if (summary === undefined || summary === null) continue
+          const kept = summary.retainedBy
+          if (kept !== undefined && kept !== null && (kept.mainView ?? 0) > 0) return id
+        }
+        return null
+      })()
+      useEffect(() => {
+        if (currentId === null) return
+        setManualUnread(currentId, false)
+      }, [currentId])
 
       // The rail has no room for rows; the panel page still lists everything.
       if (!wide) return null
@@ -1168,6 +1192,9 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const openRow = (row) => {
         const service = workspaceService()
         if (service === undefined) return
+        // Opening a conversation consumes its unread bookmark, whichever surface
+        // the click came from.
+        setManualUnread(row.id, false)
         service.openSession(row.id)
       }
 
@@ -1255,6 +1282,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           title: fallbackTitle,
           onMouseEnter: (event) => { enterRow(row, event) },
           onMouseLeave: leaveRow,
+          onContextMenu: (event) => { openSessionMenu(row.id, title, event) },
           onClick: () => { openRow(row) },
           onKeyDown: (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return
@@ -1794,6 +1822,100 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       return ids
     }
 
+    // ------------------------------------------------------- manual unread
+    //
+    // The Host exposes no writable unread flag: `completionUnread` lives in a
+    // private Set inside the session status tracker and is only ever set by a
+    // run finishing while the conversation is off-screen. "Mark unread" is
+    // therefore this bundle's own browser-local bookmark, kept next to the
+    // drafts so it survives a restart, and cleared the moment the conversation
+    // is opened.
+
+    /** Browser-local storage key for the manual unread bookmark set. */
+    const MANUAL_UNREAD_KEY = 'dsh.sessionCenter.manualUnread'
+
+    /** Read the bookmark set, tolerating absent or malformed storage. */
+    function readManualUnread() {
+      try {
+        const raw = window.localStorage.getItem(MANUAL_UNREAD_KEY)
+        if (raw === null || raw === '') return new Set()
+        const parsed = JSON.parse(raw)
+        if (!Array.isArray(parsed)) return new Set()
+        const ids = new Set()
+        for (const value of parsed) {
+          if (typeof value === 'string' && value !== '') ids.add(bareSessionId(value))
+        }
+        return ids
+      } catch (error) {
+        return new Set()
+      }
+    }
+
+    /** Persist the bookmark set; a failed write only costs the bookmark. */
+    function writeManualUnread(ids) {
+      try {
+        window.localStorage.setItem(MANUAL_UNREAD_KEY, JSON.stringify([...ids]))
+      } catch (error) {
+        // Storage full or unavailable: the in-memory set still drives the UI.
+      }
+    }
+
+    /** Shared bookmark store; components and the menu contribution both read it. */
+    const manualUnreadStore = createStore(readManualUnread())
+
+    /** Add or remove one bookmark, publishing only on a real change. */
+    function setManualUnread(sessionId, unread) {
+      const id = bareSessionId(sessionId)
+      if (id === '') return
+      const current = manualUnreadStore.getSnapshot()
+      if (current.has(id) === unread) return
+      const next = new Set(current)
+      if (unread) next.add(id)
+      else next.delete(id)
+      manualUnreadStore.set(next)
+      writeManualUnread(next)
+    }
+
+    /** Whether one Session is bookmarked unread. */
+    function isManualUnread(sessionId) {
+      const id = bareSessionId(sessionId)
+      return id !== '' && manualUnreadStore.getSnapshot().has(id)
+    }
+
+    /** Subscribe a component to the bookmark store. */
+    function useManualUnread() {
+      const [ids, setIds] = useState(() => manualUnreadStore.getSnapshot())
+      useEffect(
+        () => manualUnreadStore.subscribe(() => { setIds(manualUnreadStore.getSnapshot()) }),
+        [],
+      )
+      return ids
+    }
+
+    /**
+     * Open the shipped Session context menu at the pointer.
+     *
+     * The menu is not reimplemented here: `contextMenus.open` renders every
+     * contribution registered for the `session` target, so pinning, renaming,
+     * forking, copying the id and archiving all keep the shipped behaviour and
+     * permission checks.
+     * @param sessionId - the row's Session.
+     * @param displayTitle - title the rename item seeds its draft from.
+     * @param event - the contextmenu event supplying the anchor point.
+     */
+    function openSessionMenu(sessionId, displayTitle, event) {
+      event.preventDefault()
+      event.stopPropagation()
+      const ctx = rootContext
+      if (ctx === null || typeof ctx.get !== 'function') return
+      const menus = ctx.get('contextMenus')
+      if (menus === undefined || menus === null || typeof menus.open !== 'function') return
+      menus.open(
+        { kind: 'session', value: { sessionId, displayTitle } },
+        { x: event.clientX, y: event.clientY },
+      )
+    }
+
     /** Captured in `apply` so row actions can reach the Workspace UI service. */
     let rootContext = null
     let capturedWorkspace = null
@@ -1809,10 +1931,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     }
 
     /** One Session row's presentation facts. */
-    function buildRows(list, status, workspaces, draftIds) {
+    function buildRows(list, status, workspaces, draftIds, manualUnread) {
       const archived = new Set(workspaces && workspaces.archivedSessionIds ? workspaces.archivedSessionIds : [])
       const pinned = new Set(workspaces && workspaces.pinnedSessionIds ? workspaces.pinnedSessionIds : [])
       const drafts = draftIds === undefined ? null : draftIds
+      const bookmarked = manualUnread === undefined ? null : manualUnread
       const byId = (list && list.byId) || {}
       const ids = (list && list.ids) || []
       const rows = []
@@ -1840,7 +1963,9 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           pinned: pinned.has(id),
           running: (ui !== undefined && ui.running === true) || summary.running === true,
           waiting: pending !== undefined && pending !== null,
-          unread: ui !== undefined && ui.completionUnread === true,
+          bookmarked: bookmarked !== null && bookmarked.has(bareSessionId(id)),
+          unread: (ui !== undefined && ui.completionUnread === true)
+            || (bookmarked !== null && bookmarked.has(bareSessionId(id))),
         })
       }
       return rows
@@ -2041,10 +2166,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const [busyId, setBusyId] = useState(null)
       const [notice, setNotice] = useState(null)
       const draftIds = useDraftSessionIds()
+      const manualUnread = useManualUnread()
 
       const sections = useMemo(
-        () => buildSections(buildRows(list, status, workspaces, draftIds)),
-        [list, status, workspaces, draftIds],
+        () => buildSections(buildRows(list, status, workspaces, draftIds, manualUnread)),
+        [list, status, workspaces, draftIds, manualUnread],
       )
 
       const runAction = useCallback(async (row, action, failureKey) => {
@@ -2068,6 +2194,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
         const service = workspaceService()
         if (service === undefined) { setNotice(t('notice.unavailable')); return }
         setNotice(null)
+        setManualUnread(row.id, false)
         service.openSession(row.id)
       }, [t])
 
@@ -2102,6 +2229,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           role: 'button',
           tabIndex: row.archived ? -1 : 0,
           title,
+          onContextMenu: (event) => { openSessionMenu(row.id, title, event) },
           onClick: () => { openRow(row) },
           onKeyDown: (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return
@@ -2281,6 +2409,27 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
           key: PANEL_KEY,
           locale: NS,
         }, SessionCenterPage))
+
+        // "Mark unread" joins the shipped Session menu, so it is available both
+        // from this bundle's rows and from the workspace browser's own menu.
+        // `contextMenus` is optional: without it the rest of the bundle works.
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['contextMenus'], (scope) => {
+            scope.effect(() => scope.contextMenus.register({
+              id: 'session.unread',
+              target: 'session',
+              order: 350,
+              resolve: (target) => {
+                const marked = isManualUnread(target.sessionId)
+                return [{
+                  id: 'unread',
+                  label: t(marked ? 'menu.markRead' : 'menu.markUnread'),
+                  run: () => { setManualUnread(target.sessionId, !marked) },
+                }]
+              },
+            }), 'session-center: mark unread menu item')
+          })
+        }
 
         syncPanels()
       },
