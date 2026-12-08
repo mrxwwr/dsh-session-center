@@ -31,7 +31,16 @@ A row shows a status dot, its title, and how long ago it was last used; clicking
 
 **Search** sits at the top of the block. Typing filters titles and working-directory paths instantly and locally, across every workspace and including archived conversations. After the phrase settles, the Host's message-content index is asked too and its snippets appear under the matching rows.
 
-That second layer is the index the shipped browser already searches, so this bundle adds no scanning. Its limits belong to the Host: at most 20 sessions per query, snippets up to 240 characters, and **only user and assistant messages are indexed** — tool output, command results and stack traces are not searchable. When no content index is mounted, the block says so and keeps matching titles.
+That second layer is the index the shipped browser already searches, so this bundle adds no scanning. **It is off by default**: the shared composition mounts `session-query-sqlite` with `openAt: never`, which answers every search with `SEARCH_DISABLED` and never opens SQLite — the shipped sidebar search has the same limit. To turn content search on, add one row to the profile's `cordis.patch.yml` (a later patch layer overrides the base row by id):
+
+```yaml
+- id: session-query-sqlite
+  config:
+    path: ':memory:'
+    openAt: first-search
+```
+
+With it, the limits are the Host's: at most 20 sessions per query, snippets up to 240 characters, and **only user and assistant messages are indexed** — tool output, command results and stack traces are not searchable. The block reports a switched-off index once (with `search.disabled`) and then stops asking.
 
 **Right-clicking a row opens the shipped Session menu**, so pinning, renaming, forking, copying the id and archiving all behave exactly as they do in the workspace browser — this bundle renders it rather than reimplementing it, so permission checks and shortcuts stay intact.
 

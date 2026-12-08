@@ -182,7 +182,8 @@ window.__ModuleLoader__.load({
       'search.results': '搜索结果',
       'search.searching': '搜索中…',
       'search.empty': '没有匹配的会话',
-      'search.failed': '正文搜索不可用，仅按标题匹配',
+      'search.failed': '正文搜索出错，仅按标题匹配',
+      'search.disabled': '正文搜索未开启（本部署默认关闭），当前仅按标题匹配',
       'search.hasMore': '正文命中已达上限（20 条），换个更具体的关键词',
       'search.clear': '清除搜索',
       'empty.favorites': '还没有收藏的会话',
@@ -245,7 +246,8 @@ window.__ModuleLoader__.load({
       'search.results': 'Search results',
       'search.searching': 'Searching…',
       'search.empty': 'No matching conversations',
-      'search.failed': 'Content search unavailable; matching titles only',
+      'search.failed': 'Content search failed; matching titles only',
+      'search.disabled': 'Content search is switched off in this deployment; matching titles only',
       'search.hasMore': 'Content hits reached the 20 result limit — try a narrower phrase',
       'search.clear': 'Clear search',
       'empty.favorites': 'No favorites yet',
@@ -1145,6 +1147,12 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     const SEARCH_DEBOUNCE_MS = 300
     /** Result rows painted at once; the Host itself caps content hits at 20. */
     const SEARCH_RENDER_LIMIT = 30
+    /**
+     * Dwell time before the hover card appears. Long enough that sweeping the
+     * pointer across the list never flashes a card, short enough to feel
+     * deliberate when you do stop on a row.
+     */
+    const HOVER_DELAY_MS = 900
 
     /** Chevron for the block's one-line collapse. */
     function Chevron({ open }) {
@@ -1219,34 +1227,29 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const [query, setQuery] = useState('')
       const [content, setContent] = useState(null)
       const [searching, setSearching] = useState(false)
-      const [searchFailed, setSearchFailed] = useState(false)
+      const searchDisabled = useRef(false)
 
       // Title matching is instant and local; the Host index is only asked after
-      // the phrase settles, and a superseded phrase aborts its request.
+      // the phrase settles, and a superseded phrase aborts its request. Once the
+      // deployment reports the index as switched off, further queries are not
+      // sent — the answer cannot change until the app restarts.
       useEffect(() => {
         const phrase = query.trim()
         if (phrase === '') {
           setContent(null)
           setSearching(false)
-          setSearchFailed(false)
           return undefined
         }
+        if (searchDisabled.current) return undefined
         const controller = new AbortController()
         setSearching(true)
-        setSearchFailed(false)
         const timer = window.setTimeout(() => {
-          void searchSessionContent(phrase, controller.signal)
-            .then((result) => {
-              if (controller.signal.aborted) return
-              setContent(result)
-              setSearching(false)
-            })
-            .catch(() => {
-              if (controller.signal.aborted) return
-              setContent(null)
-              setSearching(false)
-              setSearchFailed(true)
-            })
+          void searchSessionContent(phrase, controller.signal).then((result) => {
+            if (controller.signal.aborted) return
+            if (result.unavailable === 'disabled') searchDisabled.current = true
+            setContent(result)
+            setSearching(false)
+          })
         }, SEARCH_DEBOUNCE_MS)
         return () => {
           controller.abort()
@@ -1322,7 +1325,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const enterRow = (row, event) => {
         const rect = event.currentTarget.getBoundingClientRect()
         window.clearTimeout(hoverTimer.current)
-        hoverTimer.current = window.setTimeout(() => { setHover({ row, rect }) }, 350)
+        hoverTimer.current = window.setTimeout(() => { setHover({ row, rect }) }, HOVER_DELAY_MS)
       }
       const leaveRow = () => {
         window.clearTimeout(hoverTimer.current)
@@ -1552,8 +1555,13 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
               h('span', null, t('search.results')),
               h('span', { className: 'sc-searchCount' }, String(searchRows.length)),
               searching ? h('span', { className: 'sc-searchBusy' }, t('search.searching')) : null),
-            searchFailed ? h('div', { className: 'sc-searchEmpty' }, t('search.failed')) : null,
-            searchRows.length === 0 && !searching && !searchFailed
+            content !== null && content.unavailable === 'disabled'
+              ? h('div', { className: 'sc-searchEmpty' }, t('search.disabled'))
+              : null,
+            content !== null && content.unavailable === 'error'
+              ? h('div', { className: 'sc-searchEmpty' }, t('search.failed'))
+              : null,
+            searchRows.length === 0 && !searching
               ? h('div', { className: 'sc-searchEmpty' }, t('search.empty'))
               : null,
             searchRows.slice(0, SEARCH_RENDER_LIMIT).map((entry) => h('div', {
@@ -2111,22 +2119,34 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
      * @returns hits plus whether the Host capped them.
      */
     function searchSessionContent(query, signal) {
+      const unavailable = (reason) => ({ items: [], hasMore: false, unavailable: reason })
       const ctx = rootContext
-      if (ctx === null || typeof ctx.get !== 'function') {
-        return Promise.reject(new Error('session center: no client context'))
-      }
+      if (ctx === null || typeof ctx.get !== 'function') return Promise.resolve(unavailable('missing'))
       const sessions = ctx.get('sessions')
       if (sessions === undefined || sessions === null || typeof sessions.search !== 'function') {
-        return Promise.reject(new Error('session center: content search unavailable'))
+        return Promise.resolve(unavailable('missing'))
       }
-      return Promise.resolve(sessions.search(query, signal)).then((result) => {
-        if (result === null || typeof result !== 'object') return { items: [], hasMore: false }
-        if (result.ok === false) throw new Error('session center: content search failed')
-        const value = result.ok === true ? result.value : result
-        if (value === null || typeof value !== 'object') return { items: [], hasMore: false }
-        const items = Array.isArray(value.items) ? value.items : []
-        return { items, hasMore: value.hasMore === true }
-      })
+      return Promise.resolve(sessions.search(query, signal)).then(
+        (result) => {
+          if (result === null || typeof result !== 'object') return unavailable('error')
+          if (result.ok === false) {
+            const error = result.error === undefined || result.error === null ? {} : result.error
+            const code = typeof error.code === 'string' ? error.code : ''
+            const detail = typeof error.message === 'string' ? error.message : ''
+            // The shipped default mounts the index with `openAt: never`, which
+            // answers every search with SEARCH_DISABLED and never opens SQLite.
+            // That is a deployment choice, not a failure of this query, so it is
+            // reported once and then not retried.
+            const disabled = /SEARCH_DISABLED/iu.test(code + ' ' + detail)
+            return unavailable(disabled ? 'disabled' : 'error')
+          }
+          const value = result.ok === true ? result.value : result
+          if (value === null || typeof value !== 'object') return unavailable('error')
+          const items = Array.isArray(value.items) ? value.items : []
+          return { items, hasMore: value.hasMore === true, unavailable: null }
+        },
+        () => unavailable('error'),
+      )
     }
 
     /**
