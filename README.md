@@ -125,7 +125,8 @@ What you get, and what you still do not:
 
 - content hits across every workspace, **archived conversations included**, with a snippet under each matching row;
 - at most **20** sessions per query and snippets of up to **240** characters — the Host's own bounds;
-- the whole transcript is indexed, with no "last N messages" window, but two filters narrow what comes back: only the **current surface** is searched, so events shadowed by a compaction or rewrite are skipped, and a session is returned only when its **best match is a message you or the assistant sent**. Tool calls, tool results and turn errors are indexed, yet a session whose best match lands on one of those is filtered out — so searching for a past stack trace still usually finds nothing.
+- the whole transcript is indexed, with no "last N messages" window, but matching is **token-based, not substring**: the index uses SQLite's `unicode61` tokenizer over the raw text, so a run of Chinese with no spaces is a *single* token. English words, numbers, and Chinese that the original text separated by spaces or punctuation match; an arbitrary substring inside a longer Chinese run does not — `会话中心` does not find `DSH会话中心插件实现`, while `DSH会话` does;
+- two further filters narrow what comes back: only the **current surface** is searched, so events shadowed by a compaction or rewrite are skipped, and a session is returned only when its **best match is a message you or the assistant sent**. Tool calls, tool results and turn errors are indexed, yet a session whose best match lands on one of those is filtered out — so searching for a past stack trace still usually finds nothing.
 
 Delete the row to go back to title matching.
 

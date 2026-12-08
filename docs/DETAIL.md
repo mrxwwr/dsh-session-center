@@ -40,7 +40,9 @@ That second layer is the index the shipped browser already searches, so this bun
     openAt: first-search
 ```
 
-With it, the bounds are the Host's: the whole transcript is indexed — there is no "last N messages" window — but at most 20 sessions come back per query, snippets run to 240 characters, and two filters narrow the results. Only the **current surface** is searched, so events shadowed by a compaction or rewrite are skipped; and a session is returned only when its **best match is a `user/message` or `assistant/message`**. Tool calls, tool results, todos and turn errors are all indexed, yet a session whose best match lands on one of those is filtered out, so a search for a past stack trace usually finds nothing. The block reports a switched-off index once (with `search.disabled`) and then stops asking.
+With it, the bounds are the Host's: the whole transcript is indexed — there is no "last N messages" window — but at most 20 sessions come back per query, snippets run to 240 characters, and matching is **token-based, not substring**. The index tokenizes raw text with SQLite's `unicode61`, which treats an unbroken Chinese run as one token and the query as one literal phrase, so `会话中心` does not find `DSH会话中心插件实现` while `DSH会话` does. English words, numbers and Chinese the text already separated by spaces or punctuation all match.
+
+Two filters narrow the results further. Only the **current surface** is searched, so events shadowed by a compaction or rewrite are skipped; and a session is returned only when its **best match is a `user/message` or `assistant/message`**. Tool calls, tool results, todos and turn errors are all indexed, yet a session whose best match lands on one of those is filtered out, so a search for a past stack trace usually finds nothing. The block reports a switched-off index once (with `search.disabled`) and then stops asking.
 
 **Right-clicking a row opens the shipped Session menu**, so pinning, renaming, forking, copying the id and archiving all behave exactly as they do in the workspace browser — this bundle renders it rather than reimplementing it, so permission checks and shortcuts stay intact.
 
