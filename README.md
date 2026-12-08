@@ -106,6 +106,31 @@ If you would rather opt in, set `autoArchive: false` and turn it on once you are
 
 ---
 
+## Optional: turn on conversation-content search
+
+The search box works out of the box, but **only against titles and working directories**. That is not a limit of this plugin — it is the deployment default. The shared composition mounts the full-text index with `openAt: never`, so every content search answers `SEARCH_DISABLED` and SQLite is never opened. The shipped sidebar search has exactly the same behaviour.
+
+Content search is opt-in. Add this row to your profile's `cordis.patch.yml` — a later patch layer overrides the base row by `id` — and restart:
+
+```yaml
+- id: session-query-sqlite
+  config:
+    path: ':memory:'
+    openAt: first-search
+```
+
+`openAt: first-search` opens the index on your first search instead of at startup, so boot is not slowed. With `path: ':memory:'` the index is rebuilt each launch; point it at a file (for example `session-search.sqlite` inside your profile directory) if you would rather build it once.
+
+What you get, and what you still do not:
+
+- content hits across every workspace, **archived conversations included**, with a snippet under each matching row;
+- at most **20** sessions per query and snippets of up to **240** characters — the Host's own bounds;
+- **only your messages and the assistant's** are indexed. Tool output, command results and stack traces are not searchable, so `grep` for a past error will not find it.
+
+Delete the row to go back to title matching.
+
+---
+
 ## Favorites are DSH pins
 
 Starring uses DeepSeek Harness's own **pin**, not a separate list, so a starred conversation also leads its workspace in the shipped browser and both surfaces agree.
