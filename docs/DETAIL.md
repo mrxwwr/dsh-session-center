@@ -29,6 +29,10 @@ A reveal lasts only while its group stays open: collapse and reopen the group an
 
 A row shows a status dot, its title, and how long ago it was last used; clicking opens it, and hovering reveals ☆. A running conversation shows a small turning arc instead of a dot, and a conversation whose composer still holds unsent text shows a small pencil.
 
+**Search** sits at the top of the block. Typing filters titles and working-directory paths instantly and locally, across every workspace and including archived conversations. After the phrase settles, the Host's message-content index is asked too and its snippets appear under the matching rows.
+
+That second layer is the index the shipped browser already searches, so this bundle adds no scanning. Its limits belong to the Host: at most 20 sessions per query, snippets up to 240 characters, and **only user and assistant messages are indexed** — tool output, command results and stack traces are not searchable. When no content index is mounted, the block says so and keeps matching titles.
+
 **Right-clicking a row opens the shipped Session menu**, so pinning, renaming, forking, copying the id and archiving all behave exactly as they do in the workspace browser — this bundle renders it rather than reimplementing it, so permission checks and shortcuts stay intact.
 
 **Mark unread** is the one action this bundle adds. The Host exposes no writable unread flag: its own `completionUnread` is set only when a run finishes while the conversation is off-screen. So the bookmark is browser-local, stored beside the drafts, and shown as an unread dot until you open the conversation — at which point it clears itself, wherever the click came from. The item is registered on the shared Session menu, so it also appears in the workspace browser's own context menu.

@@ -178,6 +178,13 @@ window.__ModuleLoader__.load({
       'row.hasDraft': '有未发送的草稿',
       'menu.markUnread': '标为未读',
       'menu.markRead': '标为已读',
+      'search.placeholder': '搜索标题或内容',
+      'search.results': '搜索结果',
+      'search.searching': '搜索中…',
+      'search.empty': '没有匹配的会话',
+      'search.failed': '正文搜索不可用，仅按标题匹配',
+      'search.hasMore': '正文命中已达上限（20 条），换个更具体的关键词',
+      'search.clear': '清除搜索',
       'empty.favorites': '还没有收藏的会话',
       'empty.running': '当前没有运行中的会话',
       'empty.waiting': '没有等待你回应的会话',
@@ -234,6 +241,13 @@ window.__ModuleLoader__.load({
       'row.hasDraft': 'Has unsent draft',
       'menu.markUnread': 'Mark unread',
       'menu.markRead': 'Mark read',
+      'search.placeholder': 'Search titles or content',
+      'search.results': 'Search results',
+      'search.searching': 'Searching…',
+      'search.empty': 'No matching conversations',
+      'search.failed': 'Content search unavailable; matching titles only',
+      'search.hasMore': 'Content hits reached the 20 result limit — try a narrower phrase',
+      'search.clear': 'Clear search',
       'empty.favorites': 'No favorites yet',
       'empty.running': 'Nothing is running',
       'empty.waiting': 'Nothing is waiting for you',
@@ -863,6 +877,62 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
 .sc-rowStar[data-on='true'] { color: #f5b301; opacity: 1; }
 .sc-row[data-archived='true'] .sc-rowStar { opacity: 1; }
 .sc-recentEmpty { padding: 2px 9px 4px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.sc-searchBar { display: flex; align-items: center; gap: 4px; margin: 2px 0 6px; }
+.sc-searchInput {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.sc-searchInput::placeholder { color: var(--dsw-alias-label-caption); }
+.sc-searchInput:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
+.sc-searchInput::-webkit-search-cancel-button { display: none; }
+.sc-searchClear {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sc-searchClear:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+}
+.sc-searchHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+.sc-searchCount { margin-left: auto; font-weight: 400; opacity: .8; }
+.sc-searchBusy { font-weight: 400; opacity: .8; }
+.sc-searchEmpty { padding: 4px 9px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.sc-searchItem { display: flex; flex-direction: column; }
+.sc-resultSnippet {
+  padding: 0 9px 4px 29px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
 /* Hover card, portalled to the document so the sidebar's scroll clip cannot cut it. */
 .sc-card {
   position: fixed;
@@ -1071,6 +1141,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
     const DRAFT_KEY_PREFIX = 'dsh.conversation.'
     /** Re-scan cadence for the draft index; typing is a human-speed action. */
     const DRAFT_SCAN_MS = 2000
+    /** Quiet period before a content search is sent to the Host index. */
+    const SEARCH_DEBOUNCE_MS = 300
+    /** Result rows painted at once; the Host itself caps content hits at 20. */
+    const SEARCH_RENDER_LIMIT = 30
 
     /** Chevron for the block's one-line collapse. */
     function Chevron({ open }) {
@@ -1136,10 +1210,49 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       const draftIds = useDraftSessionIds()
       const manualUnread = useManualUnread()
 
-      const sections = useMemo(
-        () => buildSections(buildRows(list, status, workspaces, draftIds, manualUnread)),
+      const allRows = useMemo(
+        () => buildRows(list, status, workspaces, draftIds, manualUnread),
         [list, status, workspaces, draftIds, manualUnread],
       )
+      const sections = useMemo(() => buildSections(allRows), [allRows])
+
+      const [query, setQuery] = useState('')
+      const [content, setContent] = useState(null)
+      const [searching, setSearching] = useState(false)
+      const [searchFailed, setSearchFailed] = useState(false)
+
+      // Title matching is instant and local; the Host index is only asked after
+      // the phrase settles, and a superseded phrase aborts its request.
+      useEffect(() => {
+        const phrase = query.trim()
+        if (phrase === '') {
+          setContent(null)
+          setSearching(false)
+          setSearchFailed(false)
+          return undefined
+        }
+        const controller = new AbortController()
+        setSearching(true)
+        setSearchFailed(false)
+        const timer = window.setTimeout(() => {
+          void searchSessionContent(phrase, controller.signal)
+            .then((result) => {
+              if (controller.signal.aborted) return
+              setContent(result)
+              setSearching(false)
+            })
+            .catch(() => {
+              if (controller.signal.aborted) return
+              setContent(null)
+              setSearching(false)
+              setSearchFailed(true)
+            })
+        }, SEARCH_DEBOUNCE_MS)
+        return () => {
+          controller.abort()
+          window.clearTimeout(timer)
+        }
+      }, [query])
 
       // Opening a conversation from anywhere — the shipped browser included —
       // clears its bookmark, so the dot never outlives a read. Declared before
@@ -1162,6 +1275,34 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
 
       // The rail has no room for rows; the panel page still lists everything.
       if (!wide) return null
+
+      const phrase = query.trim()
+      const needle = phrase.toLowerCase()
+      // Title hits come from the rows already in hand, so they cover every
+      // workspace and every archived conversation without a Host round trip.
+      // Content hits are merged in by Session id; a title hit keeps its row even
+      // when the Host returned no snippet for it.
+      const searchRows = (() => {
+        if (needle === '') return null
+        const snippets = new Map()
+        if (content !== null) {
+          for (const item of content.items) {
+            if (item === null || typeof item !== 'object') continue
+            if (typeof item.sessionId !== 'string') continue
+            snippets.set(bareSessionId(item.sessionId), typeof item.snippet === 'string' ? item.snippet : '')
+          }
+        }
+        const found = []
+        for (const row of allRows) {
+          const snippet = snippets.get(bareSessionId(row.id))
+          const titleHit = row.title.toLowerCase().indexOf(needle) >= 0
+            || row.cwd.toLowerCase().indexOf(needle) >= 0
+          if (!titleHit && snippet === undefined) continue
+          found.push({ row, snippet: snippet === undefined ? '' : snippet })
+        }
+        found.sort((left, right) => right.row.updatedAt - left.row.updatedAt)
+        return found
+      })()
 
       const groups = [
         ['favorites', 'section.favorites'],
@@ -1367,21 +1508,65 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       }
 
       return h('div', { className: 'sc-recent' },
-        h('button', {
-          type: 'button',
-          className: 'sc-recentHead',
-          'aria-expanded': open,
-          onClick: () => {
-            // Folding the whole block hides every group, so their reveals go too.
-            if (open) resetAllLimits()
-            setOpen(value => !value)
-          },
-        },
-        h('span', { className: 'sc-recentChevron' }, h(Chevron, { open })),
-        h('span', null, t('section.recentHead')),
-        h('span', { className: 'sc-recentCount', title: t('section.recentCountHint') }, String(total))),
-        open ? h('div', { className: 'sc-recentBody' }, groups.map(renderGroup)) : null,
-        renderCard())
+        h('div', { className: 'sc-searchBar' },
+          h('input', {
+            className: 'sc-searchInput',
+            type: 'search',
+            value: query,
+            placeholder: t('search.placeholder'),
+            onChange: (event) => { setQuery(event.target.value) },
+            onKeyDown: (event) => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              setQuery('')
+            },
+          }),
+          query === ''
+            ? null
+            : h('button', {
+              type: 'button',
+              className: 'sc-searchClear',
+              title: t('search.clear'),
+              'aria-label': t('search.clear'),
+              onClick: () => { setQuery('') },
+            }, h('span', { 'aria-hidden': 'true' }, '×'))),
+        searchRows === null
+          ? h(React.Fragment, null,
+            h('button', {
+              type: 'button',
+              className: 'sc-recentHead',
+              'aria-expanded': open,
+              onClick: () => {
+                // Folding the whole block hides every group, so their reveals go too.
+                if (open) resetAllLimits()
+                setOpen(value => !value)
+              },
+            },
+            h('span', { className: 'sc-recentChevron' }, h(Chevron, { open })),
+            h('span', null, t('section.recentHead')),
+            h('span', { className: 'sc-recentCount', title: t('section.recentCountHint') }, String(total))),
+            open ? h('div', { className: 'sc-recentBody' }, groups.map(renderGroup)) : null,
+            renderCard())
+          : h('div', { className: 'sc-searchView' },
+            h('div', { className: 'sc-searchHead' },
+              h('span', null, t('search.results')),
+              h('span', { className: 'sc-searchCount' }, String(searchRows.length)),
+              searching ? h('span', { className: 'sc-searchBusy' }, t('search.searching')) : null),
+            searchFailed ? h('div', { className: 'sc-searchEmpty' }, t('search.failed')) : null,
+            searchRows.length === 0 && !searching && !searchFailed
+              ? h('div', { className: 'sc-searchEmpty' }, t('search.empty'))
+              : null,
+            searchRows.slice(0, SEARCH_RENDER_LIMIT).map((entry) => h('div', {
+              key: entry.row.id,
+              className: 'sc-searchItem',
+            },
+            renderRow(entry.row),
+            entry.snippet === ''
+              ? null
+              : h('div', { className: 'sc-resultSnippet' }, entry.snippet))),
+            content !== null && content.hasMore
+              ? h('div', { className: 'sc-searchEmpty' }, t('search.hasMore'))
+              : null))
     }
 
     /** The sidebar column shell. */
@@ -1912,6 +2097,36 @@ html[data-platform='darwin']:not([data-fullscreen]) .sc-root:not(.sc-collapsed) 
       return h('svg', {
         width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true, style: { display: 'block' },
       }, h('circle', { cx: 8, cy: 8, r: 4.2, fill: 'currentColor' }))
+    }
+
+    /**
+     * Run the Host's message-content search.
+     *
+     * This is the index the shipped browser searches, so no new scanning is
+     * added: the Host answers with at most twenty Sessions and a snippet of up
+     * to 240 characters per hit. Only user and assistant messages on the current
+     * surface are indexed — tool output and command results are not.
+     * @param query - literal phrase; the Host rejects a blank or NUL query.
+     * @param signal - cancels a superseded query.
+     * @returns hits plus whether the Host capped them.
+     */
+    function searchSessionContent(query, signal) {
+      const ctx = rootContext
+      if (ctx === null || typeof ctx.get !== 'function') {
+        return Promise.reject(new Error('session center: no client context'))
+      }
+      const sessions = ctx.get('sessions')
+      if (sessions === undefined || sessions === null || typeof sessions.search !== 'function') {
+        return Promise.reject(new Error('session center: content search unavailable'))
+      }
+      return Promise.resolve(sessions.search(query, signal)).then((result) => {
+        if (result === null || typeof result !== 'object') return { items: [], hasMore: false }
+        if (result.ok === false) throw new Error('session center: content search failed')
+        const value = result.ok === true ? result.value : result
+        if (value === null || typeof value !== 'object') return { items: [], hasMore: false }
+        const items = Array.isArray(value.items) ? value.items : []
+        return { items, hasMore: value.hasMore === true }
+      })
     }
 
     /**
