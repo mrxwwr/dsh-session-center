@@ -125,7 +125,7 @@ What you get, and what you still do not:
 
 - content hits across every workspace, **archived conversations included**, with a snippet under each matching row;
 - at most **20** sessions per query and snippets of up to **240** characters — the Host's own bounds;
-- **only your messages and the assistant's** are indexed. Tool output, command results and stack traces are not searchable, so `grep` for a past error will not find it.
+- the whole transcript is indexed, with no "last N messages" window, but two filters narrow what comes back: only the **current surface** is searched, so events shadowed by a compaction or rewrite are skipped, and a session is returned only when its **best match is a message you or the assistant sent**. Tool calls, tool results and turn errors are indexed, yet a session whose best match lands on one of those is filtered out — so searching for a past stack trace still usually finds nothing.
 
 Delete the row to go back to title matching.
 
